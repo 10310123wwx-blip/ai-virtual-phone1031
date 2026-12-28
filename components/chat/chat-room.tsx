@@ -5448,6 +5448,27 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 className="chat-plugin-header chat-room-main-pane"
             />
 
+            {typeof window !== "undefined" && window.location.hostname === "memory-sync-preview--float10310123.netlify.app" && !session.isGroup && !offlineMode && (
+                <details className="chat-room-main-pane">
+                    <summary>绑定酒馆测试记忆</summary>
+                    <form key={session.id} onSubmit={event => {
+                        event.preventDefault();
+                        const form = event.currentTarget;
+                        const data = new FormData(form);
+                        const token = String(data.get("token") ?? "").trim();
+                        const story = String(data.get("story") ?? "").trim();
+                        if (token.length < 32 || !/^[a-z0-9_-]{1,64}$/.test(story)) return;
+                        sessionStorage.setItem("shared-memory-preview", JSON.stringify({ sessionId: session.id, token, story }));
+                        form.reset();
+                        window.alert("已绑定这段私聊。现在可以问角色：我们约好哪天见面？");
+                    }}>
+                        <label>同步令牌 <input type="password" name="token" minLength={32} required autoComplete="off" /></label>
+                        <label>测试编号 <input name="story" defaultValue="demo" required /></label>
+                        <button type="submit">绑定这段私聊</button>
+                        <button type="button" onClick={() => { sessionStorage.removeItem("shared-memory-preview"); window.alert("已取消绑定"); }}>取消绑定</button>
+                    </form>
+                </details>
+            )}
             {/* Message List */}
             <div
                 ref={scrollRef}

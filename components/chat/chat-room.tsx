@@ -1090,6 +1090,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     const [offlineMode, setOfflineMode] = useState(false);
     const [syncNote,setSyncNote]=useState('');
     const [syncRevision,setSyncRevision]=useState(0);
+    useEffect(()=>{setSyncNote('');},[session.id]);
     useEffect(()=>{
         if(session.isGroup || offlineMode || isGenerating) return;
         const story=localStorage.getItem('shared-memory-story:'+session.id);
@@ -5476,8 +5477,23 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 }}
             >
                 {typeof window !== "undefined" && window.location.hostname === "memory-sync-preview--float10310123.netlify.app" && !session.isGroup && !offlineMode && (
-                    <details className="chat-room-main-pane">
-                        <summary>绑定酒馆测试记忆</summary>
+                    <details key={session.id} className="chat-room-main-pane phone-bridge-card">
+                        <style>{`
+                        .phone-bridge-card{flex:none;box-sizing:border-box;width:100%;max-width:460px;margin:8px auto;border:1px solid #8085a533;border-radius:18px;background:var(--c-page-body-bg,#fff);color:var(--c-text,#24263b);box-shadow:0 4px 16px #34405a09;overflow:hidden}
+                        .phone-bridge-card summary{display:flex;align-items:center;gap:10px;padding:13px;cursor:pointer;background:linear-gradient(110deg,#8a7aff17,#5ccdc509);list-style:none}
+                        .phone-bridge-card summary::-webkit-details-marker{display:none}
+                        .phone-bridge-card summary:after{content:'⌄';font-size:19px;margin-left:auto}.phone-bridge-card[open] summary:after{transform:rotate(180deg)}
+                        .phone-bridge-card .bridge-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;color:white;background:linear-gradient(135deg,#7061ce,#4e90ca);font-size:20px}
+                        .phone-bridge-card small{display:block;font-size:12px;opacity:.78;overflow-wrap:anywhere}.phone-bridge-card b{font-size:15px}
+                        .phone-bridge-card form{display:grid;grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}
+                        .phone-bridge-card label{display:grid;gap:5px;font-size:13px;font-weight:500}
+                        .phone-bridge-card :is(input,select){width:100%;min-width:0;padding:10px;box-sizing:border-box;border:1px solid #838ba743;border-radius:11px;background:#8b91b00b;color:inherit;font-size:16px;height:44px}
+                        .phone-bridge-card :is(input,select):focus-visible{outline:2px solid #897ce2}
+                        .phone-bridge-card button{min-height:44px;border-radius:12px;padding:8px;font-size:14px;background:#8488aa18;color:inherit}
+                        .phone-bridge-card button[type=submit]{background:#6154b5;color:#fff;font-weight:600}
+                        .phone-bridge-card p{font-size:13px;margin:0;line-height:1.6;overflow-wrap:anywhere}.phone-bridge-card p:empty{display:none}
+                        `}</style>
+                        <summary><span className="bridge-icon" aria-hidden="true">⇄</span><span><b>跨平台记忆</b><small>{session.alias || character?.name || '当前私聊'} · {localStorage.getItem('shared-memory-story:'+session.id) ? (sessionStorage.getItem('shared-memory-key:'+session.id) ? '已绑定' : '已记住编号，待填令牌') : '未绑定'}</small></span></summary>
                         <form key={session.id} onSubmit={event => {
                             event.preventDefault();
                             const form = event.currentTarget;
@@ -5497,12 +5513,13 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             const secretInput=form.elements.namedItem('token');if(secretInput instanceof HTMLInputElement)secretInput.value='';
                             window.alert('绑定已保存');
                         }}>
-                            <label>同步令牌 <input type="password" name="token" minLength={32} required autoComplete="off" /></label>
-                            <label>测试编号 <input name="story" defaultValue={localStorage.getItem("shared-memory-story:" + session.id) ?? ""} placeholder="与酒馆编号一致" required /></label>
-                            <label>同步模式<select name="syncMode" defaultValue=""><option value="">只读酒馆</option><option value="raw">上传最近3轮</option><option value="summary">最近3轮＋独立总结</option><option value="vector">最近3轮＋独立总结＋向量</option></select></label>
+                            <label>同步令牌 <input type="password" name="token" placeholder="仅在本标签页使用" minLength={32} required autoComplete="off" /></label>
+                            <label>剧情编号 <input name="story" defaultValue={localStorage.getItem("shared-memory-story:" + session.id) ?? ""} placeholder="与酒馆保持一致，如 story-1" maxLength={64} pattern="[a-z0-9_\x2D]+" required /></label>
+                            <label>同步模式<select name="syncMode" defaultValue={sessionStorage.getItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)])) || ''}><option value="">只读酒馆</option><option value="raw">上传最近3轮</option><option value="summary">最近3轮＋独立总结</option><option value="vector">最近3轮＋独立总结＋向量</option></select></label>
+                            <small>上传只包含这段私聊的纯文字。总结和向量服务可能收费。</small>
                             <p role="status">{syncNote}</p>
-                            <button type="submit">绑定这段私聊</button>
-                            <button type="button" onClick={() => { sessionStorage.removeItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)]));setSyncNote('已解绑');localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>取消绑定</button>
+                            <div style={{display:'grid',gridTemplateColumns:'2fr 1fr',gap:8}}><button type="submit">保存绑定</button>
+                            <button type="button" onClick={event => { if(!window.confirm("解除本机绑定？云端记忆会保留。"))return;sessionStorage.removeItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)]));const currentForm=event.currentTarget.form;currentForm?.reset();const field=currentForm?.elements.namedItem('story');if(field instanceof HTMLInputElement)field.value='';setSyncNote('已解绑');localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>解除绑定</button></div>
                         </form>
                     </details>
                 )}

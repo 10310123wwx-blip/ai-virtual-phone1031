@@ -59,6 +59,7 @@ import { loadMemoryConfig, incrementEventCounter } from "./memory-storage";
 import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memory-service";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import { maybeRunSummarization } from "./memory-summarizer";
+import { loadTavernMemory } from "./shared-memory-preview";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { parseActionTags, dispatchActions } from "./action-parser";
 import { findEnabledToolForSchema, getEnabledTools, type EnabledTool } from "./tool-storage";
@@ -1924,6 +1925,7 @@ export async function buildChatPromptMessages(
         hint: buildChatPluginPromptFragments(session.id),
     });
     const pluginPromptHint = pluginPrompt.hint?.trim() ? `\n\n### 扩展插件\n${pluginPrompt.hint.trim()}\n` : "";
+    const sharedMemoryHint = resolvedAppId === "chat" && !session.isGroup && !isOfflineMode ? await loadTavernMemory(session.id) : "";
     const customAppRichMediaDirectives = formatCustomAppChatDirectivesForPrompt() + buildScreenEffectPromptHint() + pluginPromptHint;
     const toolsPrompt = toolsEnabled && !usesNativeActions ? formatToolsForPrompt(enabledTools) : "";
     const chatBilingualInstruction = !session.isGroup
@@ -1992,6 +1994,10 @@ export async function buildChatPromptMessages(
             role: "system",
             content: "本次自定义 APP AI 任务只输出严格 JSON。不要输出 Markdown 代码块、解释文字或聊天富媒体指令。",
         });
+    }
+    if (sharedMemoryHint) {
+        const firstNonSystem = llmMessages.findIndex(message => message.role !== "system");
+        llmMessages.splice(firstNonSystem < 0 ? llmMessages.length : firstNonSystem, 0, { role: "system", content: sharedMemoryHint });
     }
     appendEmptyGenerateGuardMessage(llmMessages, config, historyForPrompt);
 

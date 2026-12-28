@@ -1088,6 +1088,19 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     });
     const [isGenerating, setIsGenerating] = useState(false);
     const [offlineMode, setOfflineMode] = useState(false);
+    const [syncNote,setSyncNote]=useState('');
+    const [syncRevision,setSyncRevision]=useState(0);
+    useEffect(()=>{
+        if(session.isGroup || offlineMode || isGenerating) return;
+        const story=localStorage.getItem('shared-memory-story:'+session.id);
+        if(!story || !sessionStorage.getItem('sync-phone:'+JSON.stringify([session.id,story]))) return;
+        let alive=true;
+        const timer=window.setTimeout(async()=>{
+            try {const api=await import('@/lib/phone-memory-publish');const done=await api.publishPhone(session.id);if(alive&&done)setSyncNote('最近一次上传成功');}
+            catch {if(alive)setSyncNote('同步未完成，请检查令牌和独立模型设置');}
+        },3000);
+        return ()=>{alive=false;window.clearTimeout(timer)};
+    },[messages,session.id,session.isGroup,isGenerating,offlineMode,syncRevision]);
     const [theaterMode, setTheaterMode] = useState(() => kvGet(CHAT_THEATER_MODE_PREFIX + session.id) === "1");
     const [offlineTurns, setOfflineTurns] = useState<ChatOfflineTurn[]>([]);
     const [offlineVisibleCount, setOfflineVisibleCount] = useState(OFFLINE_INITIAL_LOAD);
@@ -5474,15 +5487,22 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             if (token.length < 32 || !/^[a-z0-9_-]{1,64}$/.test(story)) return;
                             const roleKey = 'shared-memory-story:' + session.id;
                             if (Object.keys(localStorage).some(k => k.startsWith('shared-memory-story:') && k !== roleKey && localStorage.getItem(k) === story)) {window.alert('编号已绑定其他私聊，请先解绑。');return;}
+                            const mode=String(data.get('syncMode')||'');
+                            if(mode&&!window.confirm('开启后上传最近3轮纯文字到云端并替换此编号的手机记忆。总结模式会将较早聊天分批发送给独立总结模型；向量模式还会发送摘要和近期查询到向量服务，可能收费。确认？'))return;
+                            const k='sync-phone:'+JSON.stringify([session.id,story]);
+                            sessionStorage.removeItem(k+':last');if(mode)sessionStorage.setItem(k,mode);else sessionStorage.removeItem(k);
+                            setSyncNote(mode?'等待同步':'只读取酒馆记忆');setSyncRevision(x=>x+1);
                             localStorage.setItem(roleKey, story);
                             sessionStorage.setItem('shared-memory-key:' + session.id, token);
-                            form.reset();
-                            window.alert("已绑定这段私聊。现在可以问角色：我们约好哪天见面？");
+                            const secretInput=form.elements.namedItem('token');if(secretInput instanceof HTMLInputElement)secretInput.value='';
+                            window.alert('绑定已保存');
                         }}>
                             <label>同步令牌 <input type="password" name="token" minLength={32} required autoComplete="off" /></label>
                             <label>测试编号 <input name="story" defaultValue={localStorage.getItem("shared-memory-story:" + session.id) ?? ""} placeholder="与酒馆编号一致" required /></label>
+                            <label>同步模式<select name="syncMode" defaultValue=""><option value="">只读酒馆</option><option value="raw">上传最近3轮</option><option value="summary">最近3轮＋独立总结</option><option value="vector">最近3轮＋独立总结＋向量</option></select></label>
+                            <p role="status">{syncNote}</p>
                             <button type="submit">绑定这段私聊</button>
-                            <button type="button" onClick={() => { localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>取消绑定</button>
+                            <button type="button" onClick={() => { sessionStorage.removeItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)]));setSyncNote('已解绑');localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>取消绑定</button>
                         </form>
                     </details>
                 )}

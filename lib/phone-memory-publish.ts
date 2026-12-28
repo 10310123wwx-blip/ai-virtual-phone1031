@@ -1,3 +1,4 @@
+import {access,prefs} from './sync-controls';
 import {splitTurns,phoneContext,type PhoneBlock,type PhoneLine} from './phone-memory-context';
 import {phoneVector,summarizePhoneBlock} from './phone-memory-api';
 import {loadChatMessages} from './chat-storage';
@@ -8,11 +9,11 @@ async function digest(lines:PhoneLine[]){
 }
 export async function publishPhone(session:string){
  const story=localStorage.getItem('shared-memory-story:'+session);
- const token=sessionStorage.getItem('shared-memory-key:'+session);
+ const auth=access(session),opt=prefs(session);
  const key='sync-phone:'+JSON.stringify([session,story]);
- const mode=sessionStorage.getItem(key);
- if(!story || !token || !mode || busy.has(key))return;
- const enabled=()=>mode===sessionStorage.getItem(key)&&story===localStorage.getItem('shared-memory-story:'+session)&&token===sessionStorage.getItem('shared-memory-key:'+session);
+ const mode=opt.mode;
+ if(!story || !Object.keys(auth).length || !mode || !opt.enabled || busy.has(key))return;
+ const enabled=()=>JSON.stringify(opt)===JSON.stringify(prefs(session))&&story===localStorage.getItem('shared-memory-story:'+session)&&JSON.stringify(auth)===JSON.stringify(access(session));
  busy.add(key);
  try{
  const lines:PhoneLine[]=[];
@@ -27,8 +28,8 @@ export async function publishPhone(session:string){
  }
  const stamp=await digest(lines);
  if(sessionStorage.getItem(key+':last')===mode+stamp)return;
- const {pending}=splitTurns(lines.slice(saved.cursor));
- const {recent}=splitTurns(lines);
+ const {pending}=splitTurns(lines.slice(saved.cursor),opt.keep,opt.batch);
+ const {recent}=splitTurns(lines,opt.keep);
  if(mode!=='raw'&&pending.length&&enabled()){
  const block=await summarizePhoneBlock(story,pending,mode==='vector');
  if(!enabled())return;
@@ -39,9 +40,9 @@ export async function publishPhone(session:string){
  const body=JSON.stringify({text});
  if(!enabled())return;
  if(new TextEncoder().encode(body).length>65536)throw Error('超过同步大小限制');
- const response=await fetch('/.netlify/functions/shared-memory?'+new URLSearchParams({story,source:'phone'}),{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,signal:AbortSignal.timeout(10000)});
- if(!response.ok)throw Error('同步失败');
+ const response=await fetch('/.netlify/functions/shared-memory?'+new URLSearchParams({story,source:'phone'}),{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body,signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('同步失败 '+response.status);
  if(enabled())sessionStorage.setItem(key+':last',mode+stamp);
- return true;
+ localStorage.setItem(key+':time',new Date().toLocaleString());return true;
  } finally {busy.delete(key);}
 }

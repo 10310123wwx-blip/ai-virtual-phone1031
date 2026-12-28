@@ -617,6 +617,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     onClosePanels: () => void;
     onToggleEmojiPanel: () => void;
     onToggleStickerPanel: () => void;
+    onOpenMemory?: () => void;
     onTogglePlusMenu: () => void;
     onToggleTheaterMode: () => void;
     onCloseTheaterMode: () => void;
@@ -648,6 +649,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     onClosePanels,
     onToggleEmojiPanel,
     onToggleStickerPanel,
+    onOpenMemory,
     onTogglePlusMenu,
     onToggleTheaterMode,
     onCloseTheaterMode,
@@ -882,6 +884,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
 
             {showPlusMenu && (
                 <div className="chat-plus-menu">
+                    {onOpenMemory && <button type="button" className="chat-plus-menu-item flex flex-col items-center gap-1.5 cursor-pointer" onClick={onOpenMemory}><span className="chat-plus-icon-box"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 18a4.5 4.5 0 0 1-.6-9A7 7 0 0 1 19 10a4 4 0 0 1-1 8H6Z"/><path d="M9 12h6m-6 3h4"/></svg></span><span className="ts-11 text-[var(--c-text)]">跨平台记忆</span></button>}
                     {plusMenuItems.map((item, i) => (
                         <div key={`${item.label}-${i}`} onClick={item.onClick} className="chat-plus-menu-item flex flex-col items-center gap-1.5 cursor-pointer" {...(item.active ? { "data-active": "" } : {})}>
                             <div className="chat-plus-icon-box">
@@ -1131,6 +1134,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     // 自动生图失败：弹一次弹窗提示，关掉即消失（同一轮里多张失败只提示第一条）
     const [imageGenerationFailure, setImageGenerationFailure] = useState<string | null>(null);
     const [cloudDeletePending, setCloudDeletePending] = useState<{ count: number } | null>(null);
+    const [memoryPanel,setMemoryPanel]=useState<string|null>(null);
     const [showPlusMenu, setShowPlusMenu] = useState(false);
     const [customPlusActions, setCustomPlusActions] = useState<RegisteredCustomAppChatPlusAction[]>(() => loadCustomAppChatPlusActions());
     const [activeCustomChatPlus, setActiveCustomChatPlus] = useState<ActiveCustomChatPlus | null>(null);
@@ -5462,22 +5466,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 className="chat-plugin-header chat-room-main-pane"
             />
 
-            {/* Message List */}
-            <div
-                ref={scrollRef}
-                className="page-body chat-room-main-pane flex flex-col gap-4 chat-scroll-anchored"
-                onScroll={(e) => {
-                    if (activeMessageId || activeOfflineTarget) closeContextMenu();
-                }}
-                onPointerDown={(e) => {
-                    if (activeMessageId || activeOfflineTarget) closeContextMenu();
-                    if (showEmojiPanel) setShowEmojiPanel(false);
-                    if (showStickerPanel) setShowStickerPanel(false);
-                    if (showPlusMenu) setShowPlusMenu(false);
-                }}
-            >
-                {typeof window !== "undefined" && window.location.hostname === "memory-sync-preview--float10310123.netlify.app" && !session.isGroup && !offlineMode && (
-                    <details key={session.id} className="chat-room-main-pane phone-bridge-card">
+            {memoryPanel===session.id && !session.isGroup && !offlineMode && typeof document!=='undefined' && createPortal(
+                <div role="dialog" aria-label="跨平台记忆" aria-modal="true" style={{position:'fixed',inset:0,zIndex:2147483600,display:'flex',alignItems:'flex-end',background:'#10152670',padding:'10px 10px max(12px,env(safe-area-inset-bottom))'}} onClick={()=>setMemoryPanel(null)}>
+                    <div key={session.id} className="phone-bridge-card" style={{overflowY:"auto",maxHeight:"84dvh",background:"var(--c-page-body-bg,white)"}} onClick={e=>e.stopPropagation()}>
                         <style>{`
                         .phone-bridge-card{flex:none;box-sizing:border-box;width:100%;max-width:460px;margin:8px auto;border:1px solid #8085a533;border-radius:18px;background:var(--c-page-body-bg,#fff);color:var(--c-text,#24263b);box-shadow:0 4px 16px #34405a09;overflow:hidden}
                         .phone-bridge-card summary{display:flex;align-items:center;gap:10px;padding:13px;cursor:pointer;background:linear-gradient(110deg,#8a7aff17,#5ccdc509);list-style:none}
@@ -5493,7 +5484,8 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                         .phone-bridge-card button[type=submit]{background:#6154b5;color:#fff;font-weight:600}
                         .phone-bridge-card p{font-size:13px;margin:0;line-height:1.6;overflow-wrap:anywhere}.phone-bridge-card p:empty{display:none}
                         `}</style>
-                        <summary><span className="bridge-icon" aria-hidden="true">⇄</span><span><b>跨平台记忆</b><small>{session.alias || character?.name || '当前私聊'} · {localStorage.getItem('shared-memory-story:'+session.id) ? (sessionStorage.getItem('shared-memory-key:'+session.id) ? '已绑定' : '已记住编号，待填令牌') : '未绑定'}</small></span></summary>
+                        <div style={{display:"flex",alignItems:"center",gap:10,padding:14,background:"#8888ff15"}}><span className="bridge-icon" aria-hidden="true">⇄</span><span><b>跨平台记忆</b><small>{session.alias || character?.name || '当前私聊'} · {localStorage.getItem('shared-memory-story:'+session.id) ? (sessionStorage.getItem('shared-memory-key:'+session.id) ? '已绑定' : '已记住编号，待填令牌') : '未绑定'}</small></span><button type="button" aria-label="关闭记忆设置" style={{marginLeft:'auto',minWidth:44}} onClick={()=>setMemoryPanel(null)}>×</button></div>
+                        <a href="/memory-library.html" target="_blank" rel="noopener noreferrer" style={{display:'block',margin:'14px 14px 0',padding:12,borderRadius:12,background:'#7777e619',textAlign:'center',fontWeight:600}}>查看云端记忆库 ↗</a>
                         <form key={session.id} onSubmit={event => {
                             event.preventDefault();
                             const form = event.currentTarget;
@@ -5521,8 +5513,22 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             <div style={{display:'grid',gridTemplateColumns:'2fr 1fr',gap:8}}><button type="submit">保存绑定</button>
                             <button type="button" onClick={event => { if(!window.confirm("解除本机绑定？云端记忆会保留。"))return;sessionStorage.removeItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)]));const currentForm=event.currentTarget.form;currentForm?.reset();const field=currentForm?.elements.namedItem('story');if(field instanceof HTMLInputElement)field.value='';setSyncNote('已解绑');localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>解除绑定</button></div>
                         </form>
-                    </details>
-                )}
+                    </div>
+                </div>,document.body)}
+            {/* Message List */}
+            <div
+                ref={scrollRef}
+                className="page-body chat-room-main-pane flex flex-col gap-4 chat-scroll-anchored"
+                onScroll={(e) => {
+                    if (activeMessageId || activeOfflineTarget) closeContextMenu();
+                }}
+                onPointerDown={(e) => {
+                    if (activeMessageId || activeOfflineTarget) closeContextMenu();
+                    if (showEmojiPanel) setShowEmojiPanel(false);
+                    if (showStickerPanel) setShowStickerPanel(false);
+                    if (showPlusMenu) setShowPlusMenu(false);
+                }}
+            >
                 {offlineMode && (
                     <div className="chat-offline-body">
                         {offlineTurns.length === 0 && !pendingOfflineUserText ? (
@@ -6298,6 +6304,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
 	                quotingMessage={quotingMessage}
                 showEmojiPanel={showEmojiPanel}
                 showStickerPanel={showStickerPanel}
+                onOpenMemory={typeof window !== 'undefined' && window.location.hostname==='memory-sync-preview--float10310123.netlify.app' && !session.isGroup && !offlineMode ? ()=>{setShowPlusMenu(false);setMemoryPanel(session.id)} : undefined}
                 showPlusMenu={showPlusMenu}
                 customPlusActions={customPlusActions}
                 onClearQuote={() => setQuotingMessage(null)}

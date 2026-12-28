@@ -2,7 +2,8 @@
 export async function loadTavernMemory(sessionId: string): Promise<string> {
     if (typeof window === "undefined") return "";
     try {
-        const config = JSON.parse(sessionStorage.getItem("shared-memory-preview") ?? "null");
+        const story = localStorage.getItem('shared-memory-story:' + sessionId);
+        const config = story ? {sessionId, story, token: sessionStorage.getItem('shared-memory-key:' + sessionId)} : null;
         if (!config || config.sessionId !== sessionId || typeof config.token !== "string" || config.token.length < 32 || typeof config.story !== "string" || !/^[a-z0-9_-]{1,64}$/.test(config.story)) return "";
         const params = new URLSearchParams({ story: config.story, source: "tavern" });
         const response = await fetch(`/.netlify/functions/shared-memory?${params}`, {

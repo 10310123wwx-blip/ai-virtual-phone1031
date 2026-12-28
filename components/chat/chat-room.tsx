@@ -25,6 +25,7 @@ import { useChatBottomReserve } from "./use-chat-bottom-reserve";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import remarkGfm from "remark-gfm";
+import {prefs, prefKey, remember, rebuild} from "@/lib/sync-controls";
 import { createPortal } from "react-dom";
 
 import { loadCharacters } from "@/lib/character-storage";
@@ -1097,11 +1098,11 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     useEffect(()=>{
         if(session.isGroup || offlineMode || isGenerating) return;
         const story=localStorage.getItem('shared-memory-story:'+session.id);
-        if(!story || !sessionStorage.getItem('sync-phone:'+JSON.stringify([session.id,story]))) return;
+        if(!story || !prefs(session.id).enabled || !prefs(session.id).mode) return;
         let alive=true;
         const timer=window.setTimeout(async()=>{
             try {const api=await import('@/lib/phone-memory-publish');const done=await api.publishPhone(session.id);if(alive&&done)setSyncNote('最近一次上传成功');}
-            catch {if(alive)setSyncNote('同步未完成，请检查令牌和独立模型设置');}
+            catch(e) {if(alive)setSyncNote(e instanceof Error?e.message:'同步未完成');}
         },3000);
         return ()=>{alive=false;window.clearTimeout(timer)};
     },[messages,session.id,session.isGroup,isGenerating,offlineMode,syncRevision]);
@@ -5484,34 +5485,36 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                         .phone-bridge-card button[type=submit]{background:#6154b5;color:#fff;font-weight:600}
                         .phone-bridge-card p{font-size:13px;margin:0;line-height:1.6;overflow-wrap:anywhere}.phone-bridge-card p:empty{display:none}
                         `}</style>
-                        <div style={{display:"flex",alignItems:"center",gap:10,padding:14,background:"#8888ff15"}}><span className="bridge-icon" aria-hidden="true">⇄</span><span><b>跨平台记忆</b><small>{session.alias || character?.name || '当前私聊'} · {localStorage.getItem('shared-memory-story:'+session.id) ? (sessionStorage.getItem('shared-memory-key:'+session.id) ? '已绑定' : '已记住编号，待填令牌') : '未绑定'}</small></span><button type="button" aria-label="关闭记忆设置" style={{marginLeft:'auto',minWidth:44}} onClick={()=>setMemoryPanel(null)}>×</button></div>
+                        <div style={{display:"flex",alignItems:"center",gap:10,padding:14,background:"#8888ff15"}}><span className="bridge-icon" aria-hidden="true">⇄</span><span><b>跨平台记忆</b><small>{session.alias || character?.name || '当前私聊'} · {localStorage.getItem('shared-memory-story:'+session.id) ? (prefs(session.id).enabled ? '自动同步已开' : '已绑定 · 自动同步未开') : '未绑定'}</small></span><button type="button" aria-label="关闭记忆设置" style={{marginLeft:'auto',minWidth:44}} onClick={()=>setMemoryPanel(null)}>×</button></div>
                         <a href="/memory-library.html" target="_blank" rel="noopener noreferrer" style={{display:'block',margin:'14px 14px 0',padding:12,borderRadius:12,background:'#7777e619',textAlign:'center',fontWeight:600}}>查看云端记忆库 ↗</a>
-                        <form key={session.id} onSubmit={event => {
-                            event.preventDefault();
-                            const form = event.currentTarget;
-                            const data = new FormData(form);
-                            const token = String(data.get("token") ?? "").trim();
-                            const story = String(data.get("story") ?? "").trim();
-                            if (token.length < 32 || !/^[a-z0-9_-]{1,64}$/.test(story)) return;
-                            const roleKey = 'shared-memory-story:' + session.id;
-                            if (Object.keys(localStorage).some(k => k.startsWith('shared-memory-story:') && k !== roleKey && localStorage.getItem(k) === story)) {window.alert('编号已绑定其他私聊，请先解绑。');return;}
-                            const mode=String(data.get('syncMode')||'');
-                            if(mode&&!window.confirm('开启后上传最近3轮纯文字到云端并替换此编号的手机记忆。总结模式会将较早聊天分批发送给独立总结模型；向量模式还会发送摘要和近期查询到向量服务，可能收费。确认？'))return;
-                            const k='sync-phone:'+JSON.stringify([session.id,story]);
-                            sessionStorage.removeItem(k+':last');if(mode)sessionStorage.setItem(k,mode);else sessionStorage.removeItem(k);
-                            setSyncNote(mode?'等待同步':'只读取酒馆记忆');setSyncRevision(x=>x+1);
-                            localStorage.setItem(roleKey, story);
-                            sessionStorage.setItem('shared-memory-key:' + session.id, token);
-                            const secretInput=form.elements.namedItem('token');if(secretInput instanceof HTMLInputElement)secretInput.value='';
-                            window.alert('绑定已保存');
+                        <form key={session.id} onSubmit={async event=>{
+                          event.preventDefault();const f=event.currentTarget,d=new FormData(f),id=session.id;
+                          const story=String(d.get('story')||'').trim(),token=String(d.get('token')||'').trim(),roleKey='shared-memory-story:'+id;
+                          if(!/^[a-z0-9_-]{1,64}$/.test(story)){setSyncNote('编号只用小写字母、数字、横线或下划线');return;}
+                          if(Object.keys(localStorage).some(k=>k.startsWith('shared-memory-story:')&&k!==roleKey&&localStorage.getItem(k)===story)){setSyncNote('其他私聊已绑定这个编号');return;}
+                          const enabled=d.has('enabled'),cookie=d.has('cookie'),mode=!d.has('upload')?'':!d.has('summary')?'raw':d.has('vector')?'vector':'summary';
+                          const options={enabled,cookie,mode,read:d.has('read'),keep:Number(d.get('keep')),batch:Number(d.get('batch'))};
+                          if(enabled&&mode&&!confirm(`首次及以后打开本私聊时自动上传最近 ${options.keep} 轮纯文字。${mode!=='raw'?'较早聊天会分批发往总结模型，向量模式还会调用向量服务，可能收费。':''}确认？`))return;
+                          try{
+                            const tab='shared-memory-key:'+id;
+                            if(enabled&&cookie&&token)await remember(token);
+                            if(enabled&&!cookie&&!token&&!sessionStorage.getItem(tab)){setSyncNote('请填令牌');return;}
+                            if(cookie)sessionStorage.removeItem(tab);else if(token)sessionStorage.setItem(tab,token);
+                            localStorage.setItem(roleKey,story);localStorage.setItem(prefKey(id),JSON.stringify(options));
+                            const field=f.elements.namedItem('token');if(field instanceof HTMLInputElement)field.value='';
+                            setSyncNote(!enabled?'已暂停':mode?'已保存，等待自动上传':'已保存');setSyncRevision(x=>x+1);
+                          }catch{setSyncNote('保存失败，请检查令牌和浏览器权限');}
                         }}>
-                            <label>同步令牌 <input type="password" name="token" placeholder="仅在本标签页使用" minLength={32} required autoComplete="off" /></label>
-                            <label>剧情编号 <input name="story" defaultValue={localStorage.getItem("shared-memory-story:" + session.id) ?? ""} placeholder="与酒馆保持一致，如 story-1" maxLength={64} pattern="[a-z0-9_\x2D]+" required /></label>
-                            <label>同步模式<select name="syncMode" defaultValue={sessionStorage.getItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)])) || ''}><option value="">只读酒馆</option><option value="raw">上传最近3轮</option><option value="summary">最近3轮＋独立总结</option><option value="vector">最近3轮＋独立总结＋向量</option></select></label>
-                            <small>上传只包含这段私聊的纯文字。总结和向量服务可能收费。</small>
-                            <p role="status">{syncNote}</p>
-                            <div style={{display:'grid',gridTemplateColumns:'2fr 1fr',gap:8}}><button type="submit">保存绑定</button>
-                            <button type="button" onClick={event => { if(!window.confirm("解除本机绑定？云端记忆会保留。"))return;sessionStorage.removeItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)]));const currentForm=event.currentTarget.form;currentForm?.reset();const field=currentForm?.elements.namedItem('story');if(field instanceof HTMLInputElement)field.value='';setSyncNote('已解绑');localStorage.removeItem('shared-memory-story:' + session.id); sessionStorage.removeItem('shared-memory-key:' + session.id); window.alert("已取消绑定"); }}>解除绑定</button></div>
+                        <label>剧情编号<input name="story" required defaultValue={localStorage.getItem('shared-memory-story:'+session.id)||''}/></label>
+                        <label>同步令牌<input type="password" name="token" autoComplete="off" placeholder="已记住可留空" minLength={32}/></label>
+                        {([['cookie','本浏览器记住30天',prefs(session.id).cookie],['enabled','自动同步',prefs(session.id).enabled],['read','读取酒馆记忆',prefs(session.id).read!==false],['upload','上传手机原文',!!prefs(session.id).mode],['summary','独立总结（需开启上传）',['summary','vector'].includes(prefs(session.id).mode||'')],['vector','向量召回（需开启总结）',prefs(session.id).mode==='vector']] as const).map(([name,title,on])=><label key={name} style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>{title}<input name={name} type="checkbox" role="switch" defaultChecked={!!on} style={{width:24,height:24,accentColor:'#6154b5'}}/></label>)}
+                        <label>保留原文<select name="keep" defaultValue={prefs(session.id).keep||3}>{[1,3,5,10].map(n=><option key={n} value={n}>{n}轮</option>)}</select></label>
+                        <label>每次总结<select name="batch" defaultValue={prefs(session.id).batch||10}>{[5,10,20,30].map(n=><option key={n} value={n}>{n}轮</option>)}</select></label>
+                        <small>上次上传：{localStorage.getItem('sync-phone:'+JSON.stringify([session.id,localStorage.getItem('shared-memory-story:'+session.id)])+':time')||'暂无'}</small><p role="status">{syncNote}</p>
+                        <button type="submit">保存设置</button>
+                        <button type="button" onClick={async()=>{try{const id=session.id;sessionStorage.removeItem('sync-phone:'+JSON.stringify([id,localStorage.getItem('shared-memory-story:'+id)])+':last');const ok=await (await import('@/lib/phone-memory-publish')).publishPhone(id);setSyncNote(ok?'已上传':'请确认已保存上传开关、令牌，且有新消息或没有其他任务在进行')}catch(e){setSyncNote(e instanceof Error?e.message:'上传失败')}}}>立即同步（使用已保存设置）</button>
+                        <button type="button" onClick={async()=>{try{if(await rebuild(session.id))setSyncNote('本机向量索引已重建')}catch(e){setSyncNote(e instanceof Error?e.message:'重建失败')}}}>重建手机摘要向量索引</button>
+                        <button type="button" onClick={()=>{if(!confirm('解除本机绑定？云端记忆保留。'))return;localStorage.removeItem(prefKey(session.id));localStorage.removeItem('shared-memory-story:'+session.id);sessionStorage.removeItem('shared-memory-key:'+session.id);setMemoryPanel(null);setSyncRevision(x=>x+1)}}>解除绑定</button>
                         </form>
                     </div>
                 </div>,document.body)}

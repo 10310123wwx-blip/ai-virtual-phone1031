@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>记忆同步测试</title><h1>记忆同步测试</h1><p>只用假剧情测试。这里不连接聊天，也不保存令牌。</p><p><label>同步令牌 <input id="token" type="password" autocomplete="off"></label></p><p><label>测试编号 <input id="story" value="demo"></label></p><p><label>模拟哪一边 <select id="source"><option value="tavern">酒馆</option><option value="phone">小手机</option></select></label></p><p><label>测试记忆 <input id="memory" value="约好周五见面"></label></p><button id="save">上传自己这边</button> <button id="load">读另一边</button><pre id="result" role="status" style="white-space:pre-wrap"></pre><script>
+const el = id => document.getElementById(id);
+async function run(write) {
+  const source = el('source').value;
+  const q = new URLSearchParams({story:el('story').value.trim(),source:write ? source : source === 'tavern' ? 'phone' : 'tavern'});
+  const headers = {Authorization:`Bearer ${el('token').value.trim()}`};
+  if (write) headers['Content-Type'] = 'application/json';
+  el('result').textContent = '请求中…';
+  try {
+    const r = await fetch(`/.netlify/functions/shared-memory?${q}`, {method:write?'PUT':'GET',headers,body:write?JSON.stringify({text:el('memory').value}):undefined,cache:'no-store'});
+    const data = await r.json();
+    el('result').textContent = r.ok ? data.memory?.text ?? '另一边还没有上传' : `失败 (${r.status}): ${data.error ?? ''}`;
+  } catch { el('result').textContent = '接口不可用，请检查预览部署。'; }
+}
+el('save').onclick = () => run(true);
+el('load').onclick = () => run(false);
+</script></html>
